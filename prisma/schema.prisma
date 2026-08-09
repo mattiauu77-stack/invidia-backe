@@ -1,0 +1,198 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(uuid())
+  username      String   @unique
+  displayName   String
+  email         String   @unique
+  passwordHash  String?
+  avatar        String?
+  bio           String?
+  onlineStatus  String   @default("offline") // online | offline | away
+  lastSeen      DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Privacy settings (JSON)
+  privacySettings Json @default("{\"whoCanMessage\":\"friends\",\"whoCanAdd\":\"friends\",\"showOnline\":true,\"showLastSeen\":true,\"readReceipts\":true}")
+
+  sentFriendships     Friendship[] @relation("Sender")
+  receivedFriendships Friendship[] @relation("Receiver")
+  memberships         ConversationMember[]
+  messages            Message[]
+  reactions           Reaction[]
+  reads               MessageRead[]
+  analyses            AiAnalysis[]
+  notifications       Notification[]
+  blocksInitiated     Block[] @relation("Blocker")
+  blocksReceived      Block[] @relation("Blocked")
+}
+
+model Friendship {
+  id         String   @id @default(uuid())
+  senderId   String
+  receiverId String
+  status     String   @default("pending") // pending | accepted | rejected | blocked
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sender   User @relation("Sender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("Receiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status])
+}
+
+model Conversation {
+  id        String   @id @default(uuid())
+  type      String   @default("direct") // direct | group
+  name      String?
+  avatar    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+  analyses AiAnalysis[]
+}
+
+model ConversationMember {
+  id             String   @id @default(uuid())
+  conversationId String
+  userId         String
+  role           String   @default("member") // member | admin | owner
+  joinedAt       DateTime @default(now())
+  lastReadAt     DateTime?
+  muted          Boolean  @default(false)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+}
+
+model Message {
+  id               String    @id @default(uuid())
+  conversationId   String
+  senderId         String
+  content          String?
+  type             String    @default("text") // text | image | video | audio | file | system
+  replyToMessageId String?
+  editedAt         DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo      Message?     @relation("Replies", fields: [replyToMessageId], references: [id])
+  replies      Message[]    @relation("Replies")
+  attachments  Attachment[]
+  reactions    Reaction[]
+  reads        MessageRead[]
+  analyses     AiAnalysis[]
+}
+
+model Attachment {
+  id        String   @id @default(uuid())
+  messageId String
+  type      String   // image | video | audio | file
+  url       String
+  filename  String
+  size      Int
+  mimeType  String?
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model MessageRead {
+  id        String   @id @default(uuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+}
+
+model Reaction {
+  id        String   @id @default(uuid())
+  messageId String
+  userId    String
+  reaction  String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, reaction])
+}
+
+model AiAnalysis {
+  id             String   @id @default(uuid())
+  userId         String
+  conversationId String?
+  messageId      String?
+  type           String   // message | conversation | situation | relation | response
+  input          Json
+  result         Json
+  level          String?  // green | yellow | orange | red
+  createdAt      DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  message      Message?      @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  data      Json?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+}
+
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+}
+
+model RelationshipProfile {
+  id              String   @id @default(uuid())
+  userId          String
+  name            String
+  relationshipType String?
+  knownSince      String?
+  contactFrequency String?
+  notes           String?
+  patterns        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId])
+}
